@@ -1,0 +1,519 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CELL,
+  createEmptyGrid,
+  cloneGrid,
+  GRID_SIZE,
+  keyFromPoint,
+  MODULES,
+  PATH_ALGOS,
+  randomMaze,
+  samePoint,
+  TOOLS,
+  TSP_ALGOS,
+} from '../lib/grid';
+import { dijkstra, prepareFloydWarshallPayload } from '../lib/algorithms/pathfinding';
+import { buildDistanceMatrix, buildRouteCells, greedyNearestNeighbor } from '../lib/algorithms/tsp';
+import { useAnimationLoop } from '../hooks/useAnimationLoop';
+
+const AppContext = createContext(null);
+
+const metricTemplate = {
+  name: '',
+  executionTime: 0,
+  nodesExplored: 0,
+  pathCost: null,
+  status: 'Idle',
+  extra: '',
+};
+
+function createDefaultMetrics(module) {
+  return module === MODULES.PATHFINDING
+    ? {
+        primary: { ...metricTemplate, name: 'Dijkstra' },
+        secondary: { ...metricTemplate, name: 'Floyd-Warshall' },
+      }
+    : {
+        primary: { ...metricTemplate, name: 'Greedy Nearest Neighbor' },
+        secondary: { ...metricTemplate, name: 'Backtracking Exact' },
+      };
+}
+
+export function AppProvider({ children }) {
+  const [grid, setGrid] = useState(() => createEmptyGrid());
+  const [moduleMode, setModuleMode] = useState(MODULES.PATHFINDING);
+  const [pathAlgorithms, setPathAlgorithms] = useState({
+    [PATH_ALGOS.DIJKSTRA]: true,
+    [PATH_ALGOS.FLOYD]: true,
+  });
+  const [tspAlgorithms, setTspAlgorithms] = useState({
+    [TSP_ALGOS.GREEDY]: true,
+    [TSP_ALGOS.BACKTRACKING]: true,
+  });
+  const [activeTool, setActiveTool] = useState(TOOLS.WALL);
+  const [start, setStart] = useState({ row: 4, col: 4 });
+  const [end, setEnd] = useState({ row: 24, col: 24 });
+  const [artifacts, setArtifacts] = useState([
+    { row: 7, col: 21 },
+    { row: 12, col: 12 },
+    { row: 20, col: 9 },
+    { row: 22, col: 20 },
+  ]);
+  const [nextPlacement, setNextPlacement] = useState('start');
+  const [speed, setSpeed] = useState(5);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [metrics, setMetrics] = useState(() => createDefaultMetrics(MODULES.PATHFINDING));
+  const [overlay, setOverlay] = useState({
+    dijkstraVisited: [],
+    dijkstraPath: [],
+    floydHeatmap: [],
+    greedyPath: [],
+    backtrackingPath: [],
+    backtrackingGhostRoute: [],
+  });
+  const [frames, setFrames] = useState([]);
+  const [runContext, setRunContext] = useState(null);
+
+  const floydWorkerRef = useRef(null);
+  const backtrackingWorkerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      floydWorkerRef.current?.terminate();
+      backtrackingWorkerRef.current?.terminate();
+    };
+  }, []);
+
+  useEffect(() => {
+    setMetrics(createDefaultMetrics(moduleMode));
+    setOverlay({
+      dijkstraVisited: [],
+      dijkstraPath: [],
+      floydHeatmap: [],
+      greedyPath: [],
+      backtrackingPath: [],
+      backtrackingGhostRoute: [],
+    });
+    setFrames([]);
+    setIsPlaying(false);
+  }, [moduleMode]);
+
+  const clearRun = useCallback(() => {
+    setIsPlaying(false);
+    setFrames([]);
+    setRunContext(null);
+    setOverlay((prev) => ({
+      ...prev,
+      dijkstraVisited: [],
+      dijkstraPath: [],
+      floydHeatmap: [],
+      greedyPath: [],
+      backtrackingPath: [],
+      backtrackingGhostRoute: [],
+    }));
+    setMetrics(createDefaultMetrics(moduleMode));
+  }, [moduleMode]);
+
+  const clearGrid = useCallback(() => {
+    setGrid(createEmptyGrid());
+    setArtifacts([]);
+    clearRun();
+  }, [clearRun]);
+
+  const generateMaze = useCallback(() => {
+    const blocked = [start, end, ...artifacts].filter(Boolean);
+    setGrid((current) => randomMaze(current, blocked));
+    clearRun();
+  }, [artifacts, clearRun, end, start]);
+
+  const mutateCell = useCallback(
+    (point) => {
+      setGrid((current) => {
+        const next = cloneGrid(current);
+        if (activeTool === TOOLS.WALL) {
+          if (!samePoint(point, start) && !samePoint(point, end) && !artifacts.some((item) => samePoint(item, point))) {
+            next[point.row][point.col] = CELL.WALL;
+          }
+        } else if (activeTool === TOOLS.ERASE) {
+          next[point.row][point.col] = CELL.EMPTY;
+          if (samePoint(start, point)) setStart(null);
+          if (samePoint(end, point)) setEnd(null);
+          setArtifacts((currentArtifacts) => currentArtifacts.filter((item) => !samePoint(item, point)));
+        } else if (activeTool === TOOLS.START_END) {
+          next[point.row][point.col] = CELL.EMPTY;
+          setArtifacts((currentArtifacts) => currentArtifacts.filter((item) => !samePoint(item, point)));
+          if (nextPlacement === 'start') {
+            setStart(point);
+            setNextPlacement('end');
+          } else {
+            setEnd(point);
+            setNextPlacement('start');
+          }
+        } else if (activeTool === TOOLS.ARTIFACT) {
+          if (artifacts.length >= 8 && !artifacts.some((item) => samePoint(item, point))) {
+            return current;
+          }
+          if (!samePoint(point, start) && !samePoint(point, end)) {
+            next[point.row][point.col] = CELL.EMPTY;
+            setArtifacts((currentArtifacts) => {
+              const exists = currentArtifacts.some((item) => samePoint(item, point));
+              if (exists) {
+                return currentArtifacts.filter((item) => !samePoint(item, point));
+              }
+              return [...currentArtifacts, point];
+            });
+          }
+        }
+        return next;
+      });
+      clearRun();
+    },
+    [activeTool, artifacts, clearRun, end, nextPlacement, start],
+  );
+
+  const setMetric = useCallback((slot, updates) => {
+    setMetrics((current) => ({
+      ...current,
+      [slot]: {
+        ...current[slot],
+        ...updates,
+      },
+    }));
+  }, []);
+
+  const runPathfinding = useCallback(() => {
+    if (!start || !end) {
+      setMetric('primary', { status: 'Missing Start/End' });
+      setMetric('secondary', { status: 'Missing Start/End' });
+      return;
+    }
+
+    const nextFrames = [];
+    setOverlay((prev) => ({
+      ...prev,
+      dijkstraVisited: [],
+      dijkstraPath: [],
+      floydHeatmap: [],
+    }));
+
+    if (pathAlgorithms[PATH_ALGOS.DIJKSTRA]) {
+      const startedAt = performance.now();
+      const result = dijkstra(grid, start, end);
+      const duration = performance.now() - startedAt;
+
+      result.visitedOrder.forEach((point) => {
+        nextFrames.push({ type: 'dijkstra-visit', point });
+      });
+      result.path.forEach((point) => {
+        nextFrames.push({ type: 'dijkstra-path', point });
+      });
+
+      setMetric('primary', {
+        name: 'Dijkstra',
+        executionTime: Number(duration.toFixed(2)),
+        nodesExplored: result.visitedOrder.length,
+        pathCost: Number.isFinite(result.pathCost) ? result.pathCost : '∞',
+        status: result.reached ? 'Optimal' : 'Unreachable',
+      });
+    } else {
+      setMetric('primary', {
+        name: 'Dijkstra',
+        executionTime: 0,
+        nodesExplored: 0,
+        pathCost: null,
+        status: 'Disabled',
+      });
+    }
+
+    if (pathAlgorithms[PATH_ALGOS.FLOYD]) {
+      const worker = new Worker(new URL('../lib/workers/floydWarshallWorker.js', import.meta.url), {
+        type: 'module',
+      });
+      floydWorkerRef.current?.terminate();
+      floydWorkerRef.current = worker;
+
+      setMetric('secondary', {
+        name: 'Floyd-Warshall',
+        status: 'Running',
+        extra: 'Computing centrality heatmap',
+      });
+
+      worker.onmessage = (event) => {
+        const { centrality, pathCost, duration, explored } = event.data;
+        setOverlay((prev) => ({
+          ...prev,
+          floydHeatmap: centrality,
+        }));
+        setMetric('secondary', {
+          name: 'Floyd-Warshall',
+          executionTime: Number(duration.toFixed(2)),
+          nodesExplored: explored,
+          pathCost: Number.isFinite(pathCost) ? pathCost : '∞',
+          status: Number.isFinite(pathCost) ? 'Optimal' : 'Unreachable',
+          extra: 'Heatmap rendered',
+        });
+      };
+
+      worker.postMessage(prepareFloydWarshallPayload(grid, start, end));
+    } else {
+      setMetric('secondary', {
+        name: 'Floyd-Warshall',
+        executionTime: 0,
+        nodesExplored: 0,
+        pathCost: null,
+        status: 'Disabled',
+        extra: '',
+      });
+    }
+
+    setRunContext({ mode: MODULES.PATHFINDING });
+    setFrames(nextFrames);
+    setIsPlaying(nextFrames.length > 0);
+  }, [end, grid, pathAlgorithms, setMetric, start]);
+
+  const runTsp = useCallback(() => {
+    if (!start || artifacts.length < 4 || artifacts.length > 8) {
+      setMetric('primary', { status: 'Need Start + 4-8 Artifacts' });
+      setMetric('secondary', { status: 'Need Start + 4-8 Artifacts' });
+      return;
+    }
+
+    const points = [start, ...artifacts];
+    setMetric('primary', { name: 'Greedy Nearest Neighbor', status: 'Pre-computing' });
+    setMetric('secondary', { name: 'Backtracking Exact', status: 'Pre-computing' });
+
+    const prepStartedAt = performance.now();
+    const { matrix, paths } = buildDistanceMatrix(grid, points);
+    const prepDuration = performance.now() - prepStartedAt;
+    const reachable = matrix.every((row, rowIndex) =>
+      row.every((distance, colIndex) => rowIndex === colIndex || Number.isFinite(distance)),
+    );
+
+    if (!reachable) {
+      setMetric('primary', { status: 'Disconnected Grid', extra: 'Artifacts blocked by walls' });
+      setMetric('secondary', { status: 'Disconnected Grid', extra: 'Artifacts blocked by walls' });
+      return;
+    }
+
+    setOverlay((prev) => ({
+      ...prev,
+      greedyPath: [],
+      backtrackingPath: [],
+      backtrackingGhostRoute: [],
+    }));
+
+    const nextFrames = [];
+    if (tspAlgorithms[TSP_ALGOS.GREEDY]) {
+      const greedyStart = performance.now();
+      const greedy = greedyNearestNeighbor(matrix);
+      const greedyDuration = performance.now() - greedyStart + prepDuration;
+      const routeCells = buildRouteCells(greedy.route, paths);
+      routeCells.forEach((point) => nextFrames.push({ type: 'greedy-path', point }));
+      setMetric('primary', {
+        name: 'Greedy Nearest Neighbor',
+        executionTime: Number(greedyDuration.toFixed(2)),
+        nodesExplored: greedy.explored,
+        pathCost: Number.isFinite(greedy.cost) ? greedy.cost : '∞',
+        status: greedy.reachable ? 'Sub-optimal Complete' : 'Unreachable',
+        extra: `Distance matrix ready in ${prepDuration.toFixed(1)}ms`,
+      });
+    } else {
+      setMetric('primary', { name: 'Greedy Nearest Neighbor', status: 'Disabled' });
+    }
+
+    if (tspAlgorithms[TSP_ALGOS.BACKTRACKING]) {
+      const worker = new Worker(new URL('../lib/workers/backtrackingWorker.js', import.meta.url), {
+        type: 'module',
+      });
+      backtrackingWorkerRef.current?.terminate();
+      backtrackingWorkerRef.current = worker;
+
+      setMetric('secondary', {
+        name: 'Backtracking Exact',
+        status: 'Running',
+        extra: 'Branch-and-bound search active',
+      });
+
+      worker.onmessage = (event) => {
+        const payload = event.data;
+        if (payload.type === 'progress') {
+          setOverlay((prev) => ({
+            ...prev,
+            backtrackingGhostRoute: payload.activeRoute,
+          }));
+          setMetric('secondary', {
+            nodesExplored: payload.permutationsChecked,
+            pathCost: Number.isFinite(payload.bestCost) ? payload.bestCost : '∞',
+            status: 'Running',
+            extra: `Pruned ${payload.branchesPruned} branches`,
+          });
+          return;
+        }
+
+        const routeCells = buildRouteCells(payload.route, paths);
+        setOverlay((prev) => ({
+          ...prev,
+          backtrackingPath: routeCells,
+          backtrackingGhostRoute: [],
+        }));
+        setMetric('secondary', {
+          name: 'Backtracking Exact',
+          executionTime: Number((payload.duration + prepDuration).toFixed(2)),
+          nodesExplored: payload.permutationsChecked,
+          pathCost: Number.isFinite(payload.bestCost) ? payload.bestCost : '∞',
+          status: 'Optimal',
+          extra: `Pruned ${payload.branchesPruned} branches`,
+        });
+      };
+
+      worker.postMessage({ matrix });
+    } else {
+      setMetric('secondary', { name: 'Backtracking Exact', status: 'Disabled' });
+    }
+
+    setRunContext({ mode: MODULES.TSP, points });
+    setFrames(nextFrames);
+    setIsPlaying(nextFrames.length > 0);
+  }, [artifacts, grid, setMetric, start, tspAlgorithms]);
+
+  const play = useCallback(() => {
+    if (frames.length > 0) {
+      setIsPlaying(true);
+      return;
+    }
+
+    if (moduleMode === MODULES.PATHFINDING) {
+      runPathfinding();
+    } else {
+      runTsp();
+    }
+  }, [frames.length, moduleMode, runPathfinding, runTsp]);
+
+  const pause = useCallback(() => {
+    setIsPlaying(false);
+  }, []);
+
+  const stepForward = useCallback(() => {
+    setFrames((current) => {
+      if (current.length === 0) return current;
+      const [nextFrame, ...rest] = current;
+      if (nextFrame.type === 'dijkstra-visit') {
+        setOverlay((prev) => ({
+          ...prev,
+          dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
+        }));
+      }
+      if (nextFrame.type === 'dijkstra-path') {
+        setOverlay((prev) => ({
+          ...prev,
+          dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
+        }));
+      }
+      if (nextFrame.type === 'greedy-path') {
+        setOverlay((prev) => ({
+          ...prev,
+          greedyPath: [...prev.greedyPath, nextFrame.point],
+        }));
+      }
+      return rest;
+    });
+  }, []);
+
+  useAnimationLoop(isPlaying, () => {
+    setFrames((current) => {
+      if (current.length === 0) {
+        setIsPlaying(false);
+        return current;
+      }
+
+      const [nextFrame, ...rest] = current;
+
+      if (nextFrame.type === 'dijkstra-visit') {
+        setOverlay((prev) => ({
+          ...prev,
+          dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
+        }));
+      } else if (nextFrame.type === 'dijkstra-path') {
+        setOverlay((prev) => ({
+          ...prev,
+          dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
+        }));
+      } else if (nextFrame.type === 'greedy-path') {
+        setOverlay((prev) => ({
+          ...prev,
+          greedyPath: [...prev.greedyPath, nextFrame.point],
+        }));
+      }
+
+      if (rest.length === 0) {
+        setIsPlaying(false);
+      }
+
+      return rest;
+    });
+  }, speed);
+
+  const value = useMemo(
+    () => ({
+      grid,
+      moduleMode,
+      setModuleMode,
+      pathAlgorithms,
+      setPathAlgorithms,
+      tspAlgorithms,
+      setTspAlgorithms,
+      activeTool,
+      setActiveTool,
+      start,
+      end,
+      artifacts,
+      mutateCell,
+      clearGrid,
+      generateMaze,
+      play,
+      pause,
+      stepForward,
+      clearRun,
+      speed,
+      setSpeed,
+      isPlaying,
+      metrics,
+      overlay,
+      runContext,
+      nextPlacement,
+    }),
+    [
+      activeTool,
+      artifacts,
+      clearGrid,
+      clearRun,
+      end,
+      generateMaze,
+      grid,
+      isPlaying,
+      metrics,
+      moduleMode,
+      mutateCell,
+      nextPlacement,
+      overlay,
+      pathAlgorithms,
+      pause,
+      play,
+      runContext,
+      speed,
+      start,
+      stepForward,
+      tspAlgorithms,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useAppContext() {
+  const context = useContext(AppContext);
+  if (!context) {
+    throw new Error('useAppContext must be used within AppProvider');
+  }
+  return context;
+}
