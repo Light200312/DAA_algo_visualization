@@ -22,11 +22,12 @@ export default function MazeCanvas({
   accentColor = '#8b3fd1',
   onCellClick,
   interactive = false,
-  nodesExplored = 0,
-  pathLength = 0,
-  status = '',
-}) {
-  const canvasRef = useRef(null);
+  // metric data
+  metric = null,
+  accentClass = '',
+  timeComplexity = '',
+  spaceComplexity = '',
+}) {  const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -91,22 +92,18 @@ export default function MazeCanvas({
         const isWall = grid[row][col] === CELL.WALL;
 
         if (isWall) {
-          // Walls are drawn as dark filled cells with thin borders
           ctx.fillStyle = COLORS.wall;
           ctx.fillRect(x, y, cellSize, cellSize);
         } else {
-          // Corridors
           ctx.fillStyle = COLORS.corridor;
           ctx.fillRect(x, y, cellSize, cellSize);
 
-          // Heatmap overlay
           if (heatmapLookup && heatmapLookup.has(key)) {
             const intensity = heatmapLookup.get(key);
             ctx.fillStyle = `rgba(59, 130, 246, ${0.05 + intensity * 0.35})`;
             ctx.fillRect(x, y, cellSize, cellSize);
           }
 
-          // Visited cells
           if (visitedLookup.has(key)) {
             ctx.fillStyle = visitColor;
             ctx.globalAlpha = 0.55;
@@ -114,24 +111,20 @@ export default function MazeCanvas({
             ctx.globalAlpha = 1;
           }
 
-          // Path cells
           if (pathLookup.has(key)) {
             ctx.fillStyle = pathColor;
             ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
           }
         }
 
-        // Thin wall borders — only draw right and bottom borders to avoid doubling
         ctx.strokeStyle = 'rgba(30, 45, 75, 0.5)';
         ctx.lineWidth = 0.5;
-        // Right border
         if (col < GRID_SIZE - 1) {
           ctx.beginPath();
           ctx.moveTo(x + cellSize, y);
           ctx.lineTo(x + cellSize, y + cellSize);
           ctx.stroke();
         }
-        // Bottom border
         if (row < GRID_SIZE - 1) {
           ctx.beginPath();
           ctx.moveTo(x, y + cellSize);
@@ -141,7 +134,6 @@ export default function MazeCanvas({
       }
     }
 
-    // Draw start marker
     if (start) {
       const sx = start.col * cellSize + cellSize / 2;
       const sy = start.row * cellSize + cellSize / 2;
@@ -154,7 +146,6 @@ export default function MazeCanvas({
       ctx.stroke();
     }
 
-    // Draw end marker
     if (end) {
       const ex = end.col * cellSize + cellSize / 2;
       const ey = end.row * cellSize + cellSize / 2;
@@ -183,14 +174,12 @@ export default function MazeCanvas({
 
   return (
     <div className="maze-panel">
+      {/* Canvas header — just the label */}
       <div className="maze-header">
         <span className="maze-label" style={{ color: accentColor }}>{label}</span>
-        <div className="maze-stats">
-          {status && <span className="maze-status">{status}</span>}
-          {nodesExplored > 0 && <span className="maze-stat">Explored: {nodesExplored}</span>}
-          {pathLength > 0 && <span className="maze-stat">Path: {pathLength}</span>}
-        </div>
       </div>
+
+      {/* Canvas */}
       <div ref={containerRef} className="maze-canvas-container">
         <canvas
           ref={canvasRef}
@@ -201,6 +190,43 @@ export default function MazeCanvas({
           className="maze-canvas"
         />
       </div>
+
+      {/* Metric card below the canvas */}
+      {metric && (
+        <div className="maze-metric-card">
+          <div className="maze-metric-header">
+            <span className={`metric-card-badge ${accentClass}`}>{metric.status || 'Idle'}</span>
+            {timeComplexity && (
+              <span className="maze-complexity-badge" title="Time Complexity">
+                T: {timeComplexity}
+              </span>
+            )}
+            {spaceComplexity && (
+              <span className="maze-complexity-badge" title="Space Complexity">
+                S: {spaceComplexity}
+              </span>
+            )}
+          </div>
+          <div className="maze-metric-grid">
+            <div className="maze-metric-item">
+              <span className="maze-metric-label">Time</span>
+              <span className="maze-metric-value">{metric.executionTime ?? 0} ms</span>
+            </div>
+            <div className="maze-metric-item">
+              <span className="maze-metric-label">Explored</span>
+              <span className="maze-metric-value">{metric.nodesExplored ?? 0}</span>
+            </div>
+            <div className="maze-metric-item">
+              <span className="maze-metric-label">Path Cost</span>
+              <span className="maze-metric-value">{metric.pathCost ?? '-'}</span>
+            </div>
+            <div className="maze-metric-item">
+              <span className="maze-metric-label">Details</span>
+              <span className="maze-metric-value maze-metric-value--detail">{metric.extra || '-'}</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

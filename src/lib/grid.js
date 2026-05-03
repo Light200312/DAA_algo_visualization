@@ -8,6 +8,15 @@ export const CELL = {
 export const MODULES = {
   PATHFINDING: 'pathfinding',
   TSP: 'tsp',
+  SORTING: 'sorting',
+};
+
+export const SORT_ALGOS = {
+  BUBBLE: 'bubble',
+  SELECTION: 'selection',
+  INSERTION: 'insertion',
+  MERGE: 'merge',
+  QUICK: 'quick',
 };
 
 export const TOOLS = {

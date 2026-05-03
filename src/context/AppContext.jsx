@@ -77,6 +77,7 @@ export function AppProvider({ children }) {
     astarVisited: [],
     astarPath: [],
     floydHeatmap: [],
+    floydVisited: [],
     floydPath: [],
     greedyPath: [],
     backtrackingPath: [],
@@ -103,6 +104,7 @@ export function AppProvider({ children }) {
       astarVisited: [],
       astarPath: [],
       floydHeatmap: [],
+      floydVisited: [],
       floydPath: [],
       greedyPath: [],
       backtrackingPath: [],
@@ -116,6 +118,8 @@ export function AppProvider({ children }) {
     setIsPlaying(false);
     setFrames([]);
     setRunContext(null);
+    floydWorkerRef.current?.terminate();
+    floydWorkerRef.current = null;
     setOverlay((prev) => ({
       ...prev,
       dijkstraVisited: [],
@@ -123,6 +127,7 @@ export function AppProvider({ children }) {
       astarVisited: [],
       astarPath: [],
       floydHeatmap: [],
+      floydVisited: [],
       floydPath: [],
       greedyPath: [],
       backtrackingPath: [],
@@ -198,6 +203,38 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
+  // Interleave frames from all algorithms so they animate simultaneously
+  const interleaveFrames = useCallback((allFrames) => {
+    const dijkstraVisit = allFrames.filter((f) => f.type === 'dijkstra-visit');
+    const dijkstraPath = allFrames.filter((f) => f.type === 'dijkstra-path');
+    const astarVisit = allFrames.filter((f) => f.type === 'astar-visit');
+    const astarPath = allFrames.filter((f) => f.type === 'astar-path');
+    const floydVisit = allFrames.filter((f) => f.type === 'floyd-visit');
+    const greedyPath = allFrames.filter((f) => f.type === 'greedy-path');
+
+    // Interleave visit frames so all algorithms animate simultaneously
+    const maxVisitLen = Math.max(dijkstraVisit.length, astarVisit.length, floydVisit.length);
+    const interleaved = [];
+
+    for (let i = 0; i < maxVisitLen; i += 1) {
+      if (i < dijkstraVisit.length) interleaved.push(dijkstraVisit[i]);
+      if (i < astarVisit.length) interleaved.push(astarVisit[i]);
+      if (i < floydVisit.length) interleaved.push(floydVisit[i]);
+    }
+
+    // Then path frames — interleave dijkstra/astar paths, floyd path appended after
+    const maxPathLen = Math.max(dijkstraPath.length, astarPath.length);
+    for (let i = 0; i < maxPathLen; i += 1) {
+      if (i < dijkstraPath.length) interleaved.push(dijkstraPath[i]);
+      if (i < astarPath.length) interleaved.push(astarPath[i]);
+    }
+
+    // Then greedy
+    interleaved.push(...greedyPath);
+
+    return interleaved;
+  }, []);
+
   const runPathfinding = useCallback(() => {
     if (!start || !end) {
       setMetric('primary', { status: 'Missing Start/End' });
@@ -214,6 +251,7 @@ export function AppProvider({ children }) {
       astarVisited: [],
       astarPath: [],
       floydHeatmap: [],
+      floydVisited: [],
       floydPath: [],
     }));
 
@@ -278,7 +316,8 @@ export function AppProvider({ children }) {
       });
     }
 
-    // Run Floyd-Warshall
+    // Run Floyd-Warshall in a worker. When it finishes, append its path frames
+    // directly to the animation queue so it animates after Dijkstra/A*.
     if (pathAlgorithms[PATH_ALGOS.FLOYD]) {
       const worker = new Worker(new URL('../lib/workers/floydWarshallWorker.js', import.meta.url), {
         type: 'module',
@@ -289,26 +328,68 @@ export function AppProvider({ children }) {
       setMetric('tertiary', {
         name: 'Floyd-Warshall',
         status: 'Running',
-        extra: 'Computing centrality heatmap',
+        extra: 'Computing all-pairs shortest paths',
       });
 
+      const payload = prepareFloydWarshallPayload(grid, start, end);
+      const { openNodes } = payload;
+
       worker.onmessage = (event) => {
-        const { centrality, pathCost, duration, explored } = event.data;
-        setOverlay((prev) => ({
-          ...prev,
-          floydHeatmap: centrality,
-        }));
+        const { centrality, pathCost, duration, explored, pathIndices, visitOrder } = event.data;
+        const floydPathCells = (pathIndices ?? []).map((idx) => openNodes[idx]).filter(Boolean);
+        const floydVisitCells = (visitOrder ?? []).map((idx) => openNodes[idx]).filter(Boolean);
+
+        // Commit full heatmap immediately (background layer)
+        setOverlay((prev) => ({ ...prev, floydHeatmap: centrality }));
         setMetric('tertiary', {
           name: 'Floyd-Warshall',
           executionTime: Number(duration.toFixed(2)),
           nodesExplored: explored,
           pathCost: Number.isFinite(pathCost) ? pathCost : '∞',
           status: Number.isFinite(pathCost) ? 'Optimal' : 'Unreachable',
-          extra: 'Heatmap rendered',
+          extra: `Path: ${floydPathCells.length} cells`,
         });
+
+        // Build visit + path frames and prepend them to the current queue
+        // so Floyd animates alongside whatever Dijkstra/A* frames remain
+        const floydVisitFrames = floydVisitCells.map((point) => ({ type: 'floyd-visit', point }));
+        const floydPathFrames = floydPathCells.map((point) => ({ type: 'floyd-path', point }));
+
+        setFrames((current) => {
+          // Interleave floyd-visit frames with remaining dijkstra/astar frames
+          const dijkstraRemaining = current.filter((f) => f.type === 'dijkstra-visit' || f.type === 'dijkstra-path');
+          const astarRemaining = current.filter((f) => f.type === 'astar-visit' || f.type === 'astar-path');
+          const otherRemaining = current.filter(
+            (f) => f.type !== 'dijkstra-visit' && f.type !== 'dijkstra-path' &&
+                   f.type !== 'astar-visit' && f.type !== 'astar-path',
+          );
+
+          // Re-interleave: zip dijkstra, astar, floyd visit frames together
+          const dVisit = dijkstraRemaining.filter((f) => f.type === 'dijkstra-visit');
+          const dPath = dijkstraRemaining.filter((f) => f.type === 'dijkstra-path');
+          const aVisit = astarRemaining.filter((f) => f.type === 'astar-visit');
+          const aPath = astarRemaining.filter((f) => f.type === 'astar-path');
+
+          const maxVisit = Math.max(dVisit.length, aVisit.length, floydVisitFrames.length);
+          const merged = [];
+          for (let i = 0; i < maxVisit; i += 1) {
+            if (i < dVisit.length) merged.push(dVisit[i]);
+            if (i < aVisit.length) merged.push(aVisit[i]);
+            if (i < floydVisitFrames.length) merged.push(floydVisitFrames[i]);
+          }
+          const maxPath = Math.max(dPath.length, aPath.length);
+          for (let i = 0; i < maxPath; i += 1) {
+            if (i < dPath.length) merged.push(dPath[i]);
+            if (i < aPath.length) merged.push(aPath[i]);
+          }
+          merged.push(...otherRemaining);
+          merged.push(...floydPathFrames);
+          return merged;
+        });
+        setIsPlaying(true);
       };
 
-      worker.postMessage(prepareFloydWarshallPayload(grid, start, end));
+      worker.postMessage(payload);
     } else {
       setMetric('tertiary', {
         name: 'Floyd-Warshall',
@@ -321,9 +402,12 @@ export function AppProvider({ children }) {
     }
 
     setRunContext({ mode: MODULES.PATHFINDING });
-    setFrames(nextFrames);
-    setIsPlaying(nextFrames.length > 0);
-  }, [end, grid, pathAlgorithms, setMetric, start]);
+    // Interleave frames so all algorithms animate simultaneously
+    const interleavedFrames = interleaveFrames(nextFrames);
+    setFrames(interleavedFrames);
+    // Start playing if Dijkstra/A* have frames, or if Floyd is enabled (worker will inject frames)
+    setIsPlaying(interleavedFrames.length > 0 || pathAlgorithms[PATH_ALGOS.FLOYD]);
+  }, [end, grid, pathAlgorithms, setMetric, start, interleaveFrames]);
 
   const runTsp = useCallback(() => {
     if (!start || artifacts.length < 4 || artifacts.length > 8) {
@@ -452,67 +536,22 @@ export function AppProvider({ children }) {
       if (current.length === 0) return current;
       const [nextFrame, ...rest] = current;
       if (nextFrame.type === 'dijkstra-visit') {
-        setOverlay((prev) => ({
-          ...prev,
-          dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
-        }));
-      }
-      if (nextFrame.type === 'dijkstra-path') {
-        setOverlay((prev) => ({
-          ...prev,
-          dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
-        }));
-      }
-      if (nextFrame.type === 'astar-visit') {
-        setOverlay((prev) => ({
-          ...prev,
-          astarVisited: [...prev.astarVisited, nextFrame.point],
-        }));
-      }
-      if (nextFrame.type === 'astar-path') {
-        setOverlay((prev) => ({
-          ...prev,
-          astarPath: [...prev.astarPath, nextFrame.point],
-        }));
-      }
-      if (nextFrame.type === 'greedy-path') {
-        setOverlay((prev) => ({
-          ...prev,
-          greedyPath: [...prev.greedyPath, nextFrame.point],
-        }));
+        setOverlay((prev) => ({ ...prev, dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point] }));
+      } else if (nextFrame.type === 'dijkstra-path') {
+        setOverlay((prev) => ({ ...prev, dijkstraPath: [...prev.dijkstraPath, nextFrame.point] }));
+      } else if (nextFrame.type === 'astar-visit') {
+        setOverlay((prev) => ({ ...prev, astarVisited: [...prev.astarVisited, nextFrame.point] }));
+      } else if (nextFrame.type === 'astar-path') {
+        setOverlay((prev) => ({ ...prev, astarPath: [...prev.astarPath, nextFrame.point] }));
+      } else if (nextFrame.type === 'floyd-visit') {
+        setOverlay((prev) => ({ ...prev, floydVisited: [...(prev.floydVisited ?? []), nextFrame.point] }));
+      } else if (nextFrame.type === 'floyd-path') {
+        setOverlay((prev) => ({ ...prev, floydPath: [...prev.floydPath, nextFrame.point] }));
+      } else if (nextFrame.type === 'greedy-path') {
+        setOverlay((prev) => ({ ...prev, greedyPath: [...prev.greedyPath, nextFrame.point] }));
       }
       return rest;
     });
-  }, []);
-
-  // Interleave frames from all algorithms so they animate simultaneously
-  const interleaveFrames = useCallback((allFrames) => {
-    const dijkstraVisit = allFrames.filter((f) => f.type === 'dijkstra-visit');
-    const dijkstraPath = allFrames.filter((f) => f.type === 'dijkstra-path');
-    const astarVisit = allFrames.filter((f) => f.type === 'astar-visit');
-    const astarPath = allFrames.filter((f) => f.type === 'astar-path');
-    const greedyPath = allFrames.filter((f) => f.type === 'greedy-path');
-
-    // Interleave visit frames so all algorithms animate simultaneously
-    const maxVisitLen = Math.max(dijkstraVisit.length, astarVisit.length);
-    const interleaved = [];
-
-    for (let i = 0; i < maxVisitLen; i += 1) {
-      if (i < dijkstraVisit.length) interleaved.push(dijkstraVisit[i]);
-      if (i < astarVisit.length) interleaved.push(astarVisit[i]);
-    }
-
-    // Then path frames
-    const maxPathLen = Math.max(dijkstraPath.length, astarPath.length);
-    for (let i = 0; i < maxPathLen; i += 1) {
-      if (i < dijkstraPath.length) interleaved.push(dijkstraPath[i]);
-      if (i < astarPath.length) interleaved.push(astarPath[i]);
-    }
-
-    // Then greedy
-    interleaved.push(...greedyPath);
-
-    return interleaved;
   }, []);
 
   useAnimationLoop(isPlaying, () => {
@@ -522,43 +561,27 @@ export function AppProvider({ children }) {
         return current;
       }
 
-      // Process multiple frames per tick for simultaneous animation
       const batchSize = Math.min(2, current.length);
       const batch = current.slice(0, batchSize);
       const rest = current.slice(batchSize);
 
       batch.forEach((nextFrame) => {
         if (nextFrame.type === 'dijkstra-visit') {
-          setOverlay((prev) => ({
-            ...prev,
-            dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
-          }));
+          setOverlay((prev) => ({ ...prev, dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point] }));
         } else if (nextFrame.type === 'dijkstra-path') {
-          setOverlay((prev) => ({
-            ...prev,
-            dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
-          }));
+          setOverlay((prev) => ({ ...prev, dijkstraPath: [...prev.dijkstraPath, nextFrame.point] }));
         } else if (nextFrame.type === 'astar-visit') {
-          setOverlay((prev) => ({
-            ...prev,
-            astarVisited: [...prev.astarVisited, nextFrame.point],
-          }));
+          setOverlay((prev) => ({ ...prev, astarVisited: [...prev.astarVisited, nextFrame.point] }));
         } else if (nextFrame.type === 'astar-path') {
-          setOverlay((prev) => ({
-            ...prev,
-            astarPath: [...prev.astarPath, nextFrame.point],
-          }));
+          setOverlay((prev) => ({ ...prev, astarPath: [...prev.astarPath, nextFrame.point] }));
+        } else if (nextFrame.type === 'floyd-visit') {
+          setOverlay((prev) => ({ ...prev, floydVisited: [...(prev.floydVisited ?? []), nextFrame.point] }));
+        } else if (nextFrame.type === 'floyd-path') {
+          setOverlay((prev) => ({ ...prev, floydPath: [...prev.floydPath, nextFrame.point] }));
         } else if (nextFrame.type === 'greedy-path') {
-          setOverlay((prev) => ({
-            ...prev,
-            greedyPath: [...prev.greedyPath, nextFrame.point],
-          }));
+          setOverlay((prev) => ({ ...prev, greedyPath: [...prev.greedyPath, nextFrame.point] }));
         }
       });
-
-      if (rest.length === 0) {
-        setIsPlaying(false);
-      }
 
       return rest;
     });

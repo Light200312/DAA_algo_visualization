@@ -1,13 +1,22 @@
 import { useEffect, useRef } from 'react';
 
+/**
+ * Runs `onFrame` at a rate derived from `speed` (1–10) while `isRunning` is true.
+ * The loop only restarts when `isRunning` or `speed` changes — NOT on every render —
+ * so passing a new function reference each render is safe.
+ */
 export function useAnimationLoop(isRunning, onFrame, speed = 1) {
   const frameRef = useRef(null);
   const lastRef = useRef(0);
+  // Always keep the latest onFrame without it being a dependency
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
 
   useEffect(() => {
     if (!isRunning) {
       if (frameRef.current) {
         cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
       }
       lastRef.current = 0;
       return undefined;
@@ -21,7 +30,7 @@ export function useAnimationLoop(isRunning, onFrame, speed = 1) {
       }
 
       if (timestamp - lastRef.current >= baseDelay) {
-        onFrame();
+        onFrameRef.current();
         lastRef.current = timestamp;
       }
 
@@ -33,8 +42,9 @@ export function useAnimationLoop(isRunning, onFrame, speed = 1) {
     return () => {
       if (frameRef.current) {
         cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
       }
       lastRef.current = 0;
     };
-  }, [isRunning, onFrame, speed]);
+  }, [isRunning, speed]); // onFrame intentionally excluded — we use the ref
 }

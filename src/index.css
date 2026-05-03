@@ -70,13 +70,8 @@ canvas { touch-action: none; display: block; }
 .app-canvas {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
-}
-
-.app-analytics {
-  height: var(--analytics-h);
-  flex-shrink: 0;
-  border-top: 1px solid var(--color-border);
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 /* ─── Sidebar ───────────────────────────────────────────── */
@@ -258,13 +253,20 @@ canvas { touch-action: none; display: block; }
 }
 
 /* ─── Maze Grid (side-by-side) ──────────────────────────── */
+.canvas-board {
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  gap: 8px;
+  min-height: 100%;
+}
+
 .maze-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
-  padding: 8px;
-  height: 100%;
-  box-sizing: border-box;
+  /* Let height be driven by content so metric cards are visible */
+  min-height: 0;
 }
 
 .maze-grid--single {
@@ -277,8 +279,6 @@ canvas { touch-action: none; display: block; }
 .maze-panel {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -328,8 +328,9 @@ canvas { touch-action: none; display: block; }
 }
 
 .maze-canvas-container {
-  flex: 1;
-  min-height: 0;
+  /* Fixed aspect-ratio square for the canvas */
+  aspect-ratio: 1 / 1;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -339,6 +340,126 @@ canvas { touch-action: none; display: block; }
 .maze-canvas {
   border-radius: 6px;
   box-shadow: 0 0 20px rgba(0,0,0,0.5);
+}
+
+/* ─── Inline Metric Card (below each maze) ──────────────── */
+.maze-metric-card {
+  border-top: 1px solid var(--color-border);
+  padding: 8px 12px;
+  background: rgba(0,0,0,0.15);
+  flex-shrink: 0;
+}
+
+.maze-metric-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.maze-complexity-badge {
+  font-size: 9px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 500;
+  color: var(--color-text-mute);
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.maze-metric-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+}
+
+.maze-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.maze-metric-label {
+  font-size: 9px;
+  color: var(--color-text-mute);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.maze-metric-value {
+  font-size: 11px;
+  color: var(--color-text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.maze-metric-value--detail {
+  font-size: 10px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* ─── Performance Ranking Bar ───────────────────────────── */
+.ranking-bar {
+  border: 1px solid var(--color-border-hi);
+  border-radius: var(--radius);
+  background: linear-gradient(135deg, #111b30 0%, #0d1525 100%);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ranking-title {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-text-mute);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ranking-list {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.ranking-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+}
+
+.ranking-medal {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.ranking-name {
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ranking-detail {
+  font-size: 10px;
+  color: var(--color-text-mute);
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
 }
 
 /* ─── Analytics Dashboard ───────────────────────────────── */
@@ -425,4 +546,121 @@ canvas { touch-action: none; display: block; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ─── Sorting Module ────────────────────────────────────── */
+.sorting-board {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  min-height: 100%;
+}
+
+.sorting-grid {
+  display: grid;
+  gap: 8px;
+  /* grid-template-columns set inline based on active algo count */
+}
+
+.sort-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+
+.sort-panel--active {
+  border-color: rgba(255,255,255,0.18);
+}
+
+.sort-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+  background: rgba(0,0,0,0.2);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sort-panel-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+}
+
+.sort-panel-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sort-canvas-container {
+  width: 100%;
+  height: 280px;
+  min-height: 280px;
+  background: #0a0e1a;
+}
+
+.sort-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sort-metric-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+  background: rgba(0,0,0,0.15);
+  flex-shrink: 0;
+}
+
+.sort-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* ─── Layout selector buttons (Sorting module) ──────────── */
+.layout-btn-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.layout-btn {
+  border: 1px solid var(--color-border-hi);
+  border-radius: var(--radius-sm);
+  background: rgba(255,255,255,0.04);
+  color: var(--color-text-dim);
+  padding: 5px 4px;
+  font-size: 10px;
+  text-align: center;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  cursor: pointer;
+}
+
+.layout-btn:hover {
+  background: rgba(255,255,255,0.08);
+  color: var(--color-text);
+}
+
+.layout-btn--active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+  font-weight: 600;
 }
