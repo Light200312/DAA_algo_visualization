@@ -19,6 +19,7 @@ export const TOOLS = {
 
 export const PATH_ALGOS = {
   DIJKSTRA: 'dijkstra',
+  ASTAR: 'a-star',
   FLOYD: 'floyd-warshall',
 };
 
@@ -63,17 +64,106 @@ export function getNeighbors(point, grid) {
 }
 
 export function randomMaze(grid, blockedPoints = []) {
-  const blocked = new Set(blockedPoints.map(keyFromPoint));
-  return grid.map((row, rowIndex) =>
-    row.map((_, colIndex) => {
-      const key = `${rowIndex},${colIndex}`;
-      if (blocked.has(key)) {
-        return CELL.EMPTY;
-      }
+  const size = grid.length;
+  const maze = Array.from({ length: size }, () => Array.from({ length: size }, () => CELL.WALL));
+  const oddRows = [];
+  const oddCols = [];
 
-      return Math.random() < 0.22 ? CELL.WALL : CELL.EMPTY;
-    }),
-  );
+  for (let row = 1; row < size; row += 2) {
+    oddRows.push(row);
+  }
+
+  for (let col = 1; col < size; col += 2) {
+    oddCols.push(col);
+  }
+
+  if (oddRows.length === 0 || oddCols.length === 0) {
+    return createEmptyGrid(size);
+  }
+
+  const pickRandom = (items) => items[Math.floor(Math.random() * items.length)];
+  const visited = new Set();
+  const stack = [{ row: pickRandom(oddRows), col: pickRandom(oddCols) }];
+  const deltas = [
+    [-2, 0],
+    [2, 0],
+    [0, -2],
+    [0, 2],
+  ];
+
+  while (stack.length > 0) {
+    const current = stack[stack.length - 1];
+    const currentKey = keyFromPoint(current);
+
+    if (!visited.has(currentKey)) {
+      visited.add(currentKey);
+      maze[current.row][current.col] = CELL.EMPTY;
+    }
+
+    const candidates = deltas
+      .map(([dr, dc]) => ({
+        row: current.row + dr,
+        col: current.col + dc,
+        betweenRow: current.row + dr / 2,
+        betweenCol: current.col + dc / 2,
+      }))
+      .filter(({ row, col }) => inBounds(row, col, size) && !visited.has(`${row},${col}`));
+
+    if (candidates.length === 0) {
+      stack.pop();
+      continue;
+    }
+
+    const next = candidates[Math.floor(Math.random() * candidates.length)];
+    maze[next.betweenRow][next.betweenCol] = CELL.EMPTY;
+    maze[next.row][next.col] = CELL.EMPTY;
+    visited.add(`${next.row},${next.col}`);
+    stack.push({ row: next.row, col: next.col });
+  }
+
+  const connectPointToMaze = (point) => {
+    if (!point || !inBounds(point.row, point.col, size)) {
+      return;
+    }
+
+    maze[point.row][point.col] = CELL.EMPTY;
+
+    const directNeighbors = [
+      { row: point.row - 1, col: point.col },
+      { row: point.row + 1, col: point.col },
+      { row: point.row, col: point.col - 1 },
+      { row: point.row, col: point.col + 1 },
+    ].filter(({ row, col }) => inBounds(row, col, size));
+
+    if (directNeighbors.some(({ row, col }) => maze[row][col] === CELL.EMPTY)) {
+      return;
+    }
+
+    const bridgeCandidates = [
+      { wall: { row: point.row - 1, col: point.col }, target: { row: point.row - 2, col: point.col } },
+      { wall: { row: point.row + 1, col: point.col }, target: { row: point.row + 2, col: point.col } },
+      { wall: { row: point.row, col: point.col - 1 }, target: { row: point.row, col: point.col - 2 } },
+      { wall: { row: point.row, col: point.col + 1 }, target: { row: point.row, col: point.col + 2 } },
+    ].filter(({ wall, target }) => inBounds(wall.row, wall.col, size) && inBounds(target.row, target.col, size));
+
+    const reachableTarget = bridgeCandidates.find(
+      ({ target }) => maze[target.row][target.col] === CELL.EMPTY,
+    );
+
+    if (reachableTarget) {
+      maze[reachableTarget.wall.row][reachableTarget.wall.col] = CELL.EMPTY;
+      return;
+    }
+
+    if (directNeighbors.length > 0) {
+      const fallback = pickRandom(directNeighbors);
+      maze[fallback.row][fallback.col] = CELL.EMPTY;
+    }
+  };
+
+  blockedPoints.forEach(connectPointToMaze);
+
+  return maze;
 }
 
 export function buildAdjacencyMatrix(grid) {

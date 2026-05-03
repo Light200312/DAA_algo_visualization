@@ -12,11 +12,19 @@ import {
   TOOLS,
   TSP_ALGOS,
 } from '../lib/grid';
-import { dijkstra, prepareFloydWarshallPayload } from '../lib/algorithms/pathfinding';
+import { dijkstra, aStar, prepareFloydWarshallPayload } from '../lib/algorithms/pathfinding';
 import { buildDistanceMatrix, buildRouteCells, greedyNearestNeighbor } from '../lib/algorithms/tsp';
 import { useAnimationLoop } from '../hooks/useAnimationLoop';
 
 const AppContext = createContext(null);
+const DEFAULT_START = { row: 3, col: 3 };
+const DEFAULT_END = { row: GRID_SIZE - 4, col: GRID_SIZE - 4 };
+const DEFAULT_ARTIFACTS = [
+  { row: 7, col: 21 },
+  { row: 12, col: 12 },
+  { row: 20, col: 9 },
+  { row: 22, col: 20 },
+];
 
 const metricTemplate = {
   name: '',
@@ -31,19 +39,24 @@ function createDefaultMetrics(module) {
   return module === MODULES.PATHFINDING
     ? {
         primary: { ...metricTemplate, name: 'Dijkstra' },
-        secondary: { ...metricTemplate, name: 'Floyd-Warshall' },
+        secondary: { ...metricTemplate, name: 'A* Search' },
+        tertiary: { ...metricTemplate, name: 'Floyd-Warshall' },
       }
     : {
         primary: { ...metricTemplate, name: 'Greedy Nearest Neighbor' },
         secondary: { ...metricTemplate, name: 'Backtracking Exact' },
+        tertiary: { ...metricTemplate },
       };
 }
 
 export function AppProvider({ children }) {
-  const [grid, setGrid] = useState(() => createEmptyGrid());
+  const [grid, setGrid] = useState(() =>
+    randomMaze(createEmptyGrid(), [DEFAULT_START, DEFAULT_END, ...DEFAULT_ARTIFACTS]),
+  );
   const [moduleMode, setModuleMode] = useState(MODULES.PATHFINDING);
   const [pathAlgorithms, setPathAlgorithms] = useState({
     [PATH_ALGOS.DIJKSTRA]: true,
+    [PATH_ALGOS.ASTAR]: true,
     [PATH_ALGOS.FLOYD]: true,
   });
   const [tspAlgorithms, setTspAlgorithms] = useState({
@@ -51,14 +64,9 @@ export function AppProvider({ children }) {
     [TSP_ALGOS.BACKTRACKING]: true,
   });
   const [activeTool, setActiveTool] = useState(TOOLS.WALL);
-  const [start, setStart] = useState({ row: 4, col: 4 });
-  const [end, setEnd] = useState({ row: 24, col: 24 });
-  const [artifacts, setArtifacts] = useState([
-    { row: 7, col: 21 },
-    { row: 12, col: 12 },
-    { row: 20, col: 9 },
-    { row: 22, col: 20 },
-  ]);
+  const [start, setStart] = useState(DEFAULT_START);
+  const [end, setEnd] = useState(DEFAULT_END);
+  const [artifacts, setArtifacts] = useState(DEFAULT_ARTIFACTS);
   const [nextPlacement, setNextPlacement] = useState('start');
   const [speed, setSpeed] = useState(5);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -66,7 +74,10 @@ export function AppProvider({ children }) {
   const [overlay, setOverlay] = useState({
     dijkstraVisited: [],
     dijkstraPath: [],
+    astarVisited: [],
+    astarPath: [],
     floydHeatmap: [],
+    floydPath: [],
     greedyPath: [],
     backtrackingPath: [],
     backtrackingGhostRoute: [],
@@ -89,7 +100,10 @@ export function AppProvider({ children }) {
     setOverlay({
       dijkstraVisited: [],
       dijkstraPath: [],
+      astarVisited: [],
+      astarPath: [],
       floydHeatmap: [],
+      floydPath: [],
       greedyPath: [],
       backtrackingPath: [],
       backtrackingGhostRoute: [],
@@ -106,7 +120,10 @@ export function AppProvider({ children }) {
       ...prev,
       dijkstraVisited: [],
       dijkstraPath: [],
+      astarVisited: [],
+      astarPath: [],
       floydHeatmap: [],
+      floydPath: [],
       greedyPath: [],
       backtrackingPath: [],
       backtrackingGhostRoute: [],
@@ -185,6 +202,7 @@ export function AppProvider({ children }) {
     if (!start || !end) {
       setMetric('primary', { status: 'Missing Start/End' });
       setMetric('secondary', { status: 'Missing Start/End' });
+      setMetric('tertiary', { status: 'Missing Start/End' });
       return;
     }
 
@@ -193,9 +211,13 @@ export function AppProvider({ children }) {
       ...prev,
       dijkstraVisited: [],
       dijkstraPath: [],
+      astarVisited: [],
+      astarPath: [],
       floydHeatmap: [],
+      floydPath: [],
     }));
 
+    // Run Dijkstra
     if (pathAlgorithms[PATH_ALGOS.DIJKSTRA]) {
       const startedAt = performance.now();
       const result = dijkstra(grid, start, end);
@@ -225,6 +247,38 @@ export function AppProvider({ children }) {
       });
     }
 
+    // Run A*
+    if (pathAlgorithms[PATH_ALGOS.ASTAR]) {
+      const startedAt = performance.now();
+      const result = aStar(grid, start, end);
+      const duration = performance.now() - startedAt;
+
+      result.visitedOrder.forEach((point) => {
+        nextFrames.push({ type: 'astar-visit', point });
+      });
+      result.path.forEach((point) => {
+        nextFrames.push({ type: 'astar-path', point });
+      });
+
+      setMetric('secondary', {
+        name: 'A* Search',
+        executionTime: Number(duration.toFixed(2)),
+        nodesExplored: result.visitedOrder.length,
+        pathCost: Number.isFinite(result.pathCost) ? result.pathCost : '∞',
+        status: result.reached ? 'Optimal' : 'Unreachable',
+        extra: 'Manhattan heuristic',
+      });
+    } else {
+      setMetric('secondary', {
+        name: 'A* Search',
+        executionTime: 0,
+        nodesExplored: 0,
+        pathCost: null,
+        status: 'Disabled',
+      });
+    }
+
+    // Run Floyd-Warshall
     if (pathAlgorithms[PATH_ALGOS.FLOYD]) {
       const worker = new Worker(new URL('../lib/workers/floydWarshallWorker.js', import.meta.url), {
         type: 'module',
@@ -232,7 +286,7 @@ export function AppProvider({ children }) {
       floydWorkerRef.current?.terminate();
       floydWorkerRef.current = worker;
 
-      setMetric('secondary', {
+      setMetric('tertiary', {
         name: 'Floyd-Warshall',
         status: 'Running',
         extra: 'Computing centrality heatmap',
@@ -244,7 +298,7 @@ export function AppProvider({ children }) {
           ...prev,
           floydHeatmap: centrality,
         }));
-        setMetric('secondary', {
+        setMetric('tertiary', {
           name: 'Floyd-Warshall',
           executionTime: Number(duration.toFixed(2)),
           nodesExplored: explored,
@@ -256,7 +310,7 @@ export function AppProvider({ children }) {
 
       worker.postMessage(prepareFloydWarshallPayload(grid, start, end));
     } else {
-      setMetric('secondary', {
+      setMetric('tertiary', {
         name: 'Floyd-Warshall',
         executionTime: 0,
         nodesExplored: 0,
@@ -409,6 +463,18 @@ export function AppProvider({ children }) {
           dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
         }));
       }
+      if (nextFrame.type === 'astar-visit') {
+        setOverlay((prev) => ({
+          ...prev,
+          astarVisited: [...prev.astarVisited, nextFrame.point],
+        }));
+      }
+      if (nextFrame.type === 'astar-path') {
+        setOverlay((prev) => ({
+          ...prev,
+          astarPath: [...prev.astarPath, nextFrame.point],
+        }));
+      }
       if (nextFrame.type === 'greedy-path') {
         setOverlay((prev) => ({
           ...prev,
@@ -419,6 +485,36 @@ export function AppProvider({ children }) {
     });
   }, []);
 
+  // Interleave frames from all algorithms so they animate simultaneously
+  const interleaveFrames = useCallback((allFrames) => {
+    const dijkstraVisit = allFrames.filter((f) => f.type === 'dijkstra-visit');
+    const dijkstraPath = allFrames.filter((f) => f.type === 'dijkstra-path');
+    const astarVisit = allFrames.filter((f) => f.type === 'astar-visit');
+    const astarPath = allFrames.filter((f) => f.type === 'astar-path');
+    const greedyPath = allFrames.filter((f) => f.type === 'greedy-path');
+
+    // Interleave visit frames so all algorithms animate simultaneously
+    const maxVisitLen = Math.max(dijkstraVisit.length, astarVisit.length);
+    const interleaved = [];
+
+    for (let i = 0; i < maxVisitLen; i += 1) {
+      if (i < dijkstraVisit.length) interleaved.push(dijkstraVisit[i]);
+      if (i < astarVisit.length) interleaved.push(astarVisit[i]);
+    }
+
+    // Then path frames
+    const maxPathLen = Math.max(dijkstraPath.length, astarPath.length);
+    for (let i = 0; i < maxPathLen; i += 1) {
+      if (i < dijkstraPath.length) interleaved.push(dijkstraPath[i]);
+      if (i < astarPath.length) interleaved.push(astarPath[i]);
+    }
+
+    // Then greedy
+    interleaved.push(...greedyPath);
+
+    return interleaved;
+  }, []);
+
   useAnimationLoop(isPlaying, () => {
     setFrames((current) => {
       if (current.length === 0) {
@@ -426,24 +522,39 @@ export function AppProvider({ children }) {
         return current;
       }
 
-      const [nextFrame, ...rest] = current;
+      // Process multiple frames per tick for simultaneous animation
+      const batchSize = Math.min(2, current.length);
+      const batch = current.slice(0, batchSize);
+      const rest = current.slice(batchSize);
 
-      if (nextFrame.type === 'dijkstra-visit') {
-        setOverlay((prev) => ({
-          ...prev,
-          dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
-        }));
-      } else if (nextFrame.type === 'dijkstra-path') {
-        setOverlay((prev) => ({
-          ...prev,
-          dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
-        }));
-      } else if (nextFrame.type === 'greedy-path') {
-        setOverlay((prev) => ({
-          ...prev,
-          greedyPath: [...prev.greedyPath, nextFrame.point],
-        }));
-      }
+      batch.forEach((nextFrame) => {
+        if (nextFrame.type === 'dijkstra-visit') {
+          setOverlay((prev) => ({
+            ...prev,
+            dijkstraVisited: [...prev.dijkstraVisited, nextFrame.point],
+          }));
+        } else if (nextFrame.type === 'dijkstra-path') {
+          setOverlay((prev) => ({
+            ...prev,
+            dijkstraPath: [...prev.dijkstraPath, nextFrame.point],
+          }));
+        } else if (nextFrame.type === 'astar-visit') {
+          setOverlay((prev) => ({
+            ...prev,
+            astarVisited: [...prev.astarVisited, nextFrame.point],
+          }));
+        } else if (nextFrame.type === 'astar-path') {
+          setOverlay((prev) => ({
+            ...prev,
+            astarPath: [...prev.astarPath, nextFrame.point],
+          }));
+        } else if (nextFrame.type === 'greedy-path') {
+          setOverlay((prev) => ({
+            ...prev,
+            greedyPath: [...prev.greedyPath, nextFrame.point],
+          }));
+        }
+      });
 
       if (rest.length === 0) {
         setIsPlaying(false);

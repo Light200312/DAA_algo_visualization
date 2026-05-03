@@ -118,6 +118,69 @@ export function dijkstra(grid, start, end) {
   };
 }
 
+export function aStar(grid, start, end) {
+  if (!start || !end) {
+    return { visitedOrder: [], path: [], pathCost: Number.POSITIVE_INFINITY, reached: false };
+  }
+
+  const heuristic = (point) =>
+    Math.abs(point.row - end.row) + Math.abs(point.col - end.col);
+
+  const gScore = new Map([[keyFromPoint(start), 0]]);
+  const parents = new Map();
+  const visited = new Set();
+  const visitedOrder = [];
+  const queue = new MinPriorityQueue();
+  queue.push(start, heuristic(start));
+
+  while (queue.size > 0) {
+    const current = queue.pop();
+    if (!current) break;
+    const point = current.value;
+    const pointKey = keyFromPoint(point);
+
+    if (visited.has(pointKey)) continue;
+    visited.add(pointKey);
+    visitedOrder.push(point);
+
+    if (pointKey === keyFromPoint(end)) {
+      break;
+    }
+
+    for (const neighbor of getNeighbors(point, grid)) {
+      const neighborKey = keyFromPoint(neighbor);
+      const tentativeG = gScore.get(pointKey) + 1;
+      if (tentativeG < (gScore.get(neighborKey) ?? Number.POSITIVE_INFINITY)) {
+        gScore.set(neighborKey, tentativeG);
+        parents.set(neighborKey, point);
+        const f = tentativeG + heuristic(neighbor);
+        queue.push(neighbor, f);
+      }
+    }
+  }
+
+  const endKey = keyFromPoint(end);
+  const reached = gScore.has(endKey) && visited.has(endKey);
+  const path = [];
+
+  if (reached) {
+    let cursor = end;
+    while (cursor) {
+      path.push(cursor);
+      const parent = parents.get(keyFromPoint(cursor));
+      cursor = parent ?? null;
+    }
+    path.reverse();
+  }
+
+  return {
+    visitedOrder,
+    path,
+    pathCost: reached ? path.length - 1 : Number.POSITIVE_INFINITY,
+    reached,
+  };
+}
+
 export function prepareFloydWarshallPayload(grid, start, end) {
   const { matrix, openNodes, lookup } = buildAdjacencyMatrix(grid);
   return {
