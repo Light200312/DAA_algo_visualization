@@ -1,13 +1,13 @@
-import { MODULES, PATH_ALGOS, SORT_ALGOS, TOOLS, TSP_ALGOS } from '../lib/grid';
+import { MODULES, TOOLS } from '../lib/grid';
 import { useAppContext } from '../context/AppContext';
 import { useSortingContext } from '../context/SortingContext';
-import { SORT_META } from '../lib/algorithms/sorting';
+import { useKnapsackContext } from '../context/KnapsackContext';
 
-function Card({ title, children }) {
+function Card({ title, children, scrollable = false }) {
   return (
     <section className="sidebar-card">
       <h2 className="sidebar-card-title">{title}</h2>
-      <div className="sidebar-card-body">{children}</div>
+      <div className={`sidebar-card-body ${scrollable ? 'sidebar-card-body--scrollable' : ''}`}>{children}</div>
     </section>
   );
 }
@@ -24,6 +24,10 @@ function ToolButton({ active, label, onClick }) {
 function SortingControls() {
   const {
     arraySize,
+    baseArray,
+    customArrayInput,
+    setCustomArrayInput,
+    customArrayError,
     enabledAlgos,
     setEnabledAlgos,
     isPlaying,
@@ -34,28 +38,13 @@ function SortingControls() {
     reset,
     reshuffle,
     changeSize,
+    applyCustomArray,
     gridLayout,
     setGridLayout,
   } = useSortingContext();
 
   return (
     <>
-      <Card title="Algorithms">
-        {Object.keys(SORT_META).map((key) => (
-          <label key={key} className="algo-checkbox">
-            <input
-              type="checkbox"
-              checked={enabledAlgos[key]}
-              onChange={(e) =>
-                setEnabledAlgos((prev) => ({ ...prev, [key]: e.target.checked }))
-              }
-            />
-            <span className="algo-dot" style={{ background: SORT_META[key].color }} />
-            {SORT_META[key].label}
-          </label>
-        ))}
-      </Card>
-
       <Card title="Layout">
         <div className="layout-btn-group">
           {[
@@ -76,7 +65,7 @@ function SortingControls() {
         </div>
       </Card>
 
-      <Card title="Array">
+      <Card title="Array" scrollable>
         <label className="speed-label">
           Size: <span className="speed-value">{arraySize}</span>
         </label>
@@ -92,6 +81,176 @@ function SortingControls() {
         <button type="button" onClick={reshuffle} className="sidebar-btn" style={{ width: '100%' }}>
           🔀 Shuffle
         </button>
+        <label className="sidebar-field-label" htmlFor="sorting-custom-array">
+          Custom values
+        </label>
+        <textarea
+          id="sorting-custom-array"
+          value={customArrayInput}
+          onChange={(e) => setCustomArrayInput(e.target.value)}
+          placeholder={baseArray.join(', ')}
+          className="sidebar-textarea"
+          rows={4}
+        />
+        <div className="sidebar-inline-meta">
+          <span>{baseArray.length} bars</span>
+          <span>Comma or space separated</span>
+        </div>
+        {customArrayError && <div className="sidebar-error">{customArrayError}</div>}
+        <button type="button" onClick={applyCustomArray} className="sidebar-btn" style={{ width: '100%' }}>
+          Use Custom Array
+        </button>
+      </Card>
+
+      <Card title="Playback">
+        <div className="sidebar-btn-row">
+          <button
+            type="button"
+            onClick={isPlaying ? pause : play}
+            className="sidebar-btn sidebar-btn--accent"
+          >
+            {isPlaying ? '⏸ Pause' : '▶ Play'}
+          </button>
+          <button type="button" onClick={reset} className="sidebar-btn">
+            Reset
+          </button>
+        </div>
+        <label className="speed-label">
+          Speed: <span className="speed-value">{speed}x</span>
+        </label>
+        <input
+          type="range"
+          min="1"
+          max="10"
+          value={speed}
+          onChange={(e) => setSpeed(Number(e.target.value))}
+          className="speed-slider"
+        />
+      </Card>
+    </>
+  );
+}
+
+// Knapsack-specific sidebar controls
+function KnapsackControls() {
+  const {
+    preset,
+    items,
+    capacity,
+    setCapacity,
+    addItem,
+    updateItem,
+    removeItem,
+    speed,
+    setSpeed,
+    isPlaying,
+    gridLayout,
+    setGridLayout,
+    loadPreset,
+    play,
+    pause,
+    reset,
+    KNAPSACK_PRESETS,
+  } = useKnapsackContext();
+
+  return (
+    <>
+      <Card title="Preset" scrollable>
+        <div className="ks-preset-grid">
+          {Object.entries(KNAPSACK_PRESETS).map(([key, p]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => loadPreset(key)}
+              className={`ks-preset-btn ${preset === key ? 'ks-preset-btn--active' : ''}`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      <Card title="Capacity">
+        <div className="ks-capacity-row">
+          <label>Capacity</label>
+          <input
+            type="number"
+            min="1"
+            value={capacity}
+            onChange={(e) => setCapacity(e.target.value)}
+            className="ks-capacity-input"
+          />
+        </div>
+      </Card>
+
+      <Card title="Layout" scrollable>
+        <div className="layout-btn-group">
+          {[
+            { value: '1', label: '1 col' },
+            { value: '2', label: '2 cols' },
+            { value: '3', label: '3 cols' },
+            { value: 'auto', label: 'Auto' },
+          ].map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setGridLayout(value)}
+              className={`layout-btn ${gridLayout === value ? 'layout-btn--active' : ''}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Card>
+
+      <Card title="Items" scrollable>
+        <button type="button" onClick={addItem} className="sidebar-btn" style={{ width: '100%' }}>
+          + Add Item
+        </button>
+        <div className="ks-items-preview">
+          {items.map((it, i) => (
+            <div key={i} className="ks-item-editor">
+              <div className="ks-item-editor-grid">
+                <input
+                  type="text"
+                  value={it.name}
+                  onChange={(e) => updateItem(i, 'name', e.target.value)}
+                  className="ks-item-input ks-item-input--name"
+                  placeholder={`Item ${i + 1}`}
+                />
+                <input
+                  type="number"
+                  min="1"
+                  value={it.w}
+                  onChange={(e) => updateItem(i, 'w', e.target.value)}
+                  className="ks-item-input"
+                  placeholder="W"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  value={it.v}
+                  onChange={(e) => updateItem(i, 'v', e.target.value)}
+                  className="ks-item-input"
+                  placeholder="V"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeItem(i)}
+                  className="ks-item-remove"
+                  disabled={items.length <= 1}
+                  aria-label={`Remove ${it.name || `item ${i + 1}`}`}
+                >
+                  ×
+                </button>
+              </div>
+              <div className="sidebar-inline-meta">
+                <span>Item {i + 1}</span>
+                <span>Ratio {(it.v / Math.max(it.w, 1)).toFixed(2)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       </Card>
 
       <Card title="Playback">
@@ -126,11 +285,6 @@ function SortingControls() {
 export default function Sidebar() {
   const {
     moduleMode,
-    setModuleMode,
-    pathAlgorithms,
-    setPathAlgorithms,
-    tspAlgorithms,
-    setTspAlgorithms,
     activeTool,
     setActiveTool,
     clearGrid,
@@ -148,96 +302,16 @@ export default function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <header className="sidebar-header">
-        <p className="sidebar-tag">DAA Algorithm Visualization</p>
-        <h1 className="sidebar-title">The Algorithmic Colosseum</h1>
-        <p className="sidebar-subtitle">
-          Compare algorithms on the exact same input — side by side.
-        </p>
-      </header>
-
       <div className="sidebar-scroll">
-        <Card title="Module">
-          <select
-            value={moduleMode}
-            onChange={(e) => setModuleMode(e.target.value)}
-            className="sidebar-select"
-          >
-            <option value={MODULES.PATHFINDING}>Pathfinding (Start → End)</option>
-            <option value={MODULES.TSP}>TSP (Collect Artifacts)</option>
-            <option value={MODULES.SORTING}>Sorting Algorithms</option>
-          </select>
-        </Card>
-
         {/* ── Sorting module controls ── */}
         {moduleMode === MODULES.SORTING && <SortingControls />}
 
-        {/* ── Pathfinding / TSP controls ── */}
-        {moduleMode !== MODULES.SORTING && (
-          <>
-            <Card title="Algorithms">
-              {moduleMode === MODULES.PATHFINDING ? (
-                <>
-                  <label className="algo-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={pathAlgorithms[PATH_ALGOS.DIJKSTRA]}
-                      onChange={(e) =>
-                        setPathAlgorithms((c) => ({ ...c, [PATH_ALGOS.DIJKSTRA]: e.target.checked }))
-                      }
-                    />
-                    <span className="algo-dot" style={{ background: '#a855f7' }} />
-                    Dijkstra
-                  </label>
-                  <label className="algo-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={pathAlgorithms[PATH_ALGOS.ASTAR]}
-                      onChange={(e) =>
-                        setPathAlgorithms((c) => ({ ...c, [PATH_ALGOS.ASTAR]: e.target.checked }))
-                      }
-                    />
-                    <span className="algo-dot" style={{ background: '#38bdf8' }} />
-                    A* Search
-                  </label>
-                  <label className="algo-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={pathAlgorithms[PATH_ALGOS.FLOYD]}
-                      onChange={(e) =>
-                        setPathAlgorithms((c) => ({ ...c, [PATH_ALGOS.FLOYD]: e.target.checked }))
-                      }
-                    />
-                    <span className="algo-dot" style={{ background: '#3b82f6' }} />
-                    Floyd-Warshall
-                  </label>
-                </>
-              ) : (
-                <>
-                  <label className="algo-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={tspAlgorithms[TSP_ALGOS.GREEDY]}
-                      onChange={(e) =>
-                        setTspAlgorithms((c) => ({ ...c, [TSP_ALGOS.GREEDY]: e.target.checked }))
-                      }
-                    />
-                    Greedy Nearest Neighbor
-                  </label>
-                  <label className="algo-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={tspAlgorithms[TSP_ALGOS.BACKTRACKING]}
-                      onChange={(e) =>
-                        setTspAlgorithms((c) => ({ ...c, [TSP_ALGOS.BACKTRACKING]: e.target.checked }))
-                      }
-                    />
-                    Backtracking
-                  </label>
-                </>
-              )}
-            </Card>
+        {/* ── Knapsack module controls ── */}
+        {moduleMode === MODULES.KNAPSACK && <KnapsackControls />}
 
+        {/* ── Pathfinding / TSP controls ── */}
+        {moduleMode !== MODULES.SORTING && moduleMode !== MODULES.KNAPSACK && (
+          <>
             <Card title="Tools">
               <ToolButton active={activeTool === TOOLS.WALL} label="Draw Walls" onClick={() => setActiveTool(TOOLS.WALL)} />
               <ToolButton active={activeTool === TOOLS.ERASE} label="Erase" onClick={() => setActiveTool(TOOLS.ERASE)} />

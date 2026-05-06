@@ -9,6 +9,7 @@ export const MODULES = {
   PATHFINDING: 'pathfinding',
   TSP: 'tsp',
   SORTING: 'sorting',
+  KNAPSACK: 'knapsack',
 };
 
 export const SORT_ALGOS = {

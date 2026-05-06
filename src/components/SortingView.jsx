@@ -10,6 +10,7 @@ function drawBars(canvas, frame, algoKey) {
   const H = canvas.height / (window.devicePixelRatio || 1);
   const { array, comparing, swapping, sorted } = frame;
   const n = array.length;
+  if (n === 0) return;
   const max = Math.max(...array);
   const barW = (W - BAR_GAP * (n - 1)) / n;
   const meta = SORT_META[algoKey];
@@ -26,7 +27,7 @@ function drawBars(canvas, frame, algoKey) {
 
   for (let i = 0; i < n; i += 1) {
     const x = i * (barW + BAR_GAP);
-    const barH = (array[i] / max) * (H - 4);
+    const barH = max > 0 ? (array[i] / max) * (H - 4) : 0;
     const y = H - barH;
 
     let color;

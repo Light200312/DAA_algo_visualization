@@ -17,6 +17,7 @@ import { buildDistanceMatrix, buildRouteCells, greedyNearestNeighbor } from '../
 import { useAnimationLoop } from '../hooks/useAnimationLoop';
 
 const AppContext = createContext(null);
+const THEME_STORAGE_KEY = 'daa-theme';
 const DEFAULT_START = { row: 3, col: 3 };
 const DEFAULT_END = { row: GRID_SIZE - 4, col: GRID_SIZE - 4 };
 const DEFAULT_ARTIFACTS = [
@@ -50,6 +51,10 @@ function createDefaultMetrics(module) {
 }
 
 export function AppProvider({ children }) {
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'dark';
+    return window.localStorage.getItem(THEME_STORAGE_KEY) || 'dark';
+  });
   const [grid, setGrid] = useState(() =>
     randomMaze(createEmptyGrid(), [DEFAULT_START, DEFAULT_END, ...DEFAULT_ARTIFACTS]),
   );
@@ -88,6 +93,11 @@ export function AppProvider({ children }) {
 
   const floydWorkerRef = useRef(null);
   const backtrackingWorkerRef = useRef(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
 
   useEffect(() => {
     return () => {
@@ -589,6 +599,8 @@ export function AppProvider({ children }) {
 
   const value = useMemo(
     () => ({
+      theme,
+      setTheme,
       grid,
       moduleMode,
       setModuleMode,
@@ -617,6 +629,7 @@ export function AppProvider({ children }) {
       nextPlacement,
     }),
     [
+      theme,
       activeTool,
       artifacts,
       clearGrid,

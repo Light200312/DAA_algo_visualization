@@ -14,6 +14,7 @@ import {
 import { useAnimationLoop } from '../hooks/useAnimationLoop';
 
 const SortingContext = createContext(null);
+const DEFAULT_SIZE = 60;
 
 const ALGO_FN = {
   [SORT_ALGOS.BUBBLE]:    bubbleSortFrames,
@@ -33,6 +34,22 @@ function countOps(frames) {
   return { swaps, comparisons };
 }
 
+function normalizeArray(values) {
+  return values
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .map((value) => Math.round(value));
+}
+
+function parseCustomArray(input) {
+  const values = input
+    .split(/[,\s]+/)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean);
+
+  return normalizeArray(values);
+}
+
 function makeInitialState(array) {
   return Object.fromEntries(
     Object.keys(SORT_META).map((key) => [
@@ -48,12 +65,15 @@ function makeInitialState(array) {
 }
 
 export function SortingProvider({ children }) {
-  const [arraySize, setArraySize] = useState(60);
-  const [baseArray, setBaseArray] = useState(() => generateRandomArray(60));
+  const initialArrayRef = useRef(generateRandomArray(DEFAULT_SIZE));
+  const [arraySize, setArraySize] = useState(DEFAULT_SIZE);
+  const [baseArray, setBaseArray] = useState(() => initialArrayRef.current);
+  const [customArrayInput, setCustomArrayInput] = useState(() => initialArrayRef.current.join(', '));
+  const [customArrayError, setCustomArrayError] = useState('');
   const [enabledAlgos, setEnabledAlgos] = useState(
     Object.fromEntries(Object.keys(SORT_META).map((k) => [k, true])),
   );
-  const [sortStates, setSortStates] = useState(() => makeInitialState(generateRandomArray(60)));
+  const [sortStates, setSortStates] = useState(() => makeInitialState(initialArrayRef.current));
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(5);
   const [ranking, setRanking] = useState([]);
@@ -67,6 +87,8 @@ export function SortingProvider({ children }) {
   const shuffle = useCallback((size = arraySize) => {
     const arr = generateRandomArray(size);
     setBaseArray(arr);
+    setCustomArrayInput(arr.join(', '));
+    setCustomArrayError('');
     setRanking([]);
     setIsPlaying(false);
     frameQueuesRef.current = {};
@@ -79,6 +101,24 @@ export function SortingProvider({ children }) {
     setArraySize(n);
     shuffle(n);
   }, [shuffle]);
+
+  const applyCustomArray = useCallback(() => {
+    const parsed = parseCustomArray(customArrayInput);
+    if (parsed.length < 2) {
+      setCustomArrayError('Enter at least 2 positive numbers.');
+      return false;
+    }
+
+    setBaseArray(parsed);
+    setArraySize(parsed.length);
+    setCustomArrayInput(parsed.join(', '));
+    setCustomArrayError('');
+    setRanking([]);
+    setIsPlaying(false);
+    frameQueuesRef.current = {};
+    setSortStates(makeInitialState(parsed));
+    return true;
+  }, [customArrayInput]);
 
   const play = useCallback(() => {
     // Pre-compute all frames for enabled algos
@@ -175,6 +215,9 @@ export function SortingProvider({ children }) {
   const value = useMemo(() => ({
     arraySize,
     baseArray,
+    customArrayInput,
+    setCustomArrayInput,
+    customArrayError,
     enabledAlgos,
     setEnabledAlgos,
     sortStates,
@@ -189,9 +232,11 @@ export function SortingProvider({ children }) {
     reset,
     reshuffle,
     changeSize,
+    applyCustomArray,
   }), [
-    arraySize, baseArray, enabledAlgos, sortStates,
+    arraySize, baseArray, customArrayInput, customArrayError, enabledAlgos, sortStates,
     isPlaying, speed, ranking, gridLayout, play, pause, reset, reshuffle, changeSize,
+    applyCustomArray,
   ]);
 
   return <SortingContext.Provider value={value}>{children}</SortingContext.Provider>;
