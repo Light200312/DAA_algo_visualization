@@ -28,8 +28,6 @@ function SortingControls() {
     customArrayInput,
     setCustomArrayInput,
     customArrayError,
-    enabledAlgos,
-    setEnabledAlgos,
     isPlaying,
     speed,
     setSpeed,

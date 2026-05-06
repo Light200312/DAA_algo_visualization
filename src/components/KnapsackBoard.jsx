@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useKnapsackContext } from '../context/KnapsackContext';
 
 function resolveColumns(layout) {
@@ -8,22 +8,45 @@ function resolveColumns(layout) {
   return 3;
 }
 
+function PanelShell({ titleColor, title, subtitle, badges, children, onExpand }) {
+  return (
+    <div className="ks-panel-shell">
+      <div className="ks-panel-header">
+        <div>
+          <div className="ks-panel-title" style={{ color: titleColor }}>{title}</div>
+          <div className="ks-panel-sub">{subtitle}</div>
+        </div>
+        <div className="ks-panel-header-actions">
+          <div className="ks-complexity-badges">{badges}</div>
+          {onExpand && (
+            <button type="button" className="ks-expand-btn" onClick={onExpand}>
+              Full View
+            </button>
+          )}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 // ─── Greedy Panel ─────────────────────────────────────────────────────────────
-function GreedyPanel({ frame, capacity }) {
+function GreedyPanel({ frame, capacity, onExpand }) {
   if (!frame) {
     return (
       <div className="ks-panel ks-panel--greedy">
-        <div className="ks-panel-header">
-          <div>
-            <div className="ks-panel-title" style={{ color: '#f5a623' }}>Greedy</div>
-            <div className="ks-panel-sub">Fractional · sort by v/w ratio</div>
-          </div>
-          <div className="ks-complexity-badges">
-            <span className="maze-complexity-badge">T: O(n log n)</span>
-            <span className="maze-complexity-badge">S: O(n)</span>
-          </div>
-        </div>
-        <div className="ks-idle">Press Play to start</div>
+        <PanelShell
+          titleColor="#f5a623"
+          title="Greedy"
+          subtitle="Fractional · sort by v/w ratio"
+          onExpand={onExpand}
+          badges={[
+            <span key="t" className="maze-complexity-badge">T: O(n log n)</span>,
+            <span key="s" className="maze-complexity-badge">S: O(n)</span>,
+          ]}
+        >
+          <div className="ks-idle">Press Play to start</div>
+        </PanelShell>
       </div>
     );
   }
@@ -33,17 +56,17 @@ function GreedyPanel({ frame, capacity }) {
 
   return (
     <div className="ks-panel ks-panel--greedy">
-      <div className="ks-panel-header">
-        <div>
-          <div className="ks-panel-title" style={{ color: '#f5a623' }}>Greedy</div>
-          <div className="ks-panel-sub">Fractional · sort by v/w ratio</div>
-        </div>
-        <div className="ks-complexity-badges">
-          <span className="maze-complexity-badge">T: O(n log n)</span>
-          <span className="maze-complexity-badge">S: O(n)</span>
-          {phase === 'done' && <span className="metric-card-badge" style={{ background: 'rgba(245,166,35,0.15)', color: '#f5a623' }}>Done</span>}
-        </div>
-      </div>
+      <PanelShell
+        titleColor="#f5a623"
+        title="Greedy"
+        subtitle="Fractional · sort by v/w ratio"
+        onExpand={onExpand}
+        badges={[
+          <span key="t" className="maze-complexity-badge">T: O(n log n)</span>,
+          <span key="s" className="maze-complexity-badge">S: O(n)</span>,
+          phase === 'done' ? <span key="d" className="metric-card-badge" style={{ background: 'rgba(245,166,35,0.15)', color: '#f5a623' }}>Done</span> : null,
+        ].filter(Boolean)}
+      >
 
       {/* Bag fill meter */}
       <div className="ks-meter-row">
@@ -93,26 +116,28 @@ function GreedyPanel({ frame, capacity }) {
           <span className="ks-stat-val" style={{ color: '#f5a623' }}>{takenItems?.length ?? 0}</span>
         </div>
       </div>
+      </PanelShell>
     </div>
   );
 }
 
 // ─── DP Panel ─────────────────────────────────────────────────────────────────
-function DPPanel({ frame, items, capacity }) {
+function DPPanel({ frame, items, capacity, onExpand }) {
   if (!frame) {
     return (
       <div className="ks-panel ks-panel--dp">
-        <div className="ks-panel-header">
-          <div>
-            <div className="ks-panel-title" style={{ color: '#4ecdc4' }}>Dynamic Programming</div>
-            <div className="ks-panel-sub">0/1 · bottom-up table O(n×W)</div>
-          </div>
-          <div className="ks-complexity-badges">
-            <span className="maze-complexity-badge">T: O(n×W)</span>
-            <span className="maze-complexity-badge">S: O(n×W)</span>
-          </div>
-        </div>
-        <div className="ks-idle">Press Play to start</div>
+        <PanelShell
+          titleColor="#4ecdc4"
+          title="Dynamic Programming"
+          subtitle="0/1 · bottom-up table O(n×W)"
+          onExpand={onExpand}
+          badges={[
+            <span key="t" className="maze-complexity-badge">T: O(n×W)</span>,
+            <span key="s" className="maze-complexity-badge">S: O(n×W)</span>,
+          ]}
+        >
+          <div className="ks-idle">Press Play to start</div>
+        </PanelShell>
       </div>
     );
   }
@@ -125,17 +150,17 @@ function DPPanel({ frame, items, capacity }) {
 
   return (
     <div className="ks-panel ks-panel--dp">
-      <div className="ks-panel-header">
-        <div>
-          <div className="ks-panel-title" style={{ color: '#4ecdc4' }}>Dynamic Programming</div>
-          <div className="ks-panel-sub">0/1 · bottom-up table O(n×W)</div>
-        </div>
-        <div className="ks-complexity-badges">
-          <span className="maze-complexity-badge">T: O(n×W)</span>
-          <span className="maze-complexity-badge">S: O(n×W)</span>
-          {phase === 'done' && <span className="metric-card-badge" style={{ background: 'rgba(78,205,196,0.15)', color: '#4ecdc4' }}>Done</span>}
-        </div>
-      </div>
+      <PanelShell
+        titleColor="#4ecdc4"
+        title="Dynamic Programming"
+        subtitle="0/1 · bottom-up table O(n×W)"
+        onExpand={onExpand}
+        badges={[
+          <span key="t" className="maze-complexity-badge">T: O(n×W)</span>,
+          <span key="s" className="maze-complexity-badge">S: O(n×W)</span>,
+          phase === 'done' ? <span key="d" className="metric-card-badge" style={{ background: 'rgba(78,205,196,0.15)', color: '#4ecdc4' }}>Done</span> : null,
+        ].filter(Boolean)}
+      >
 
       {/* DP Table */}
       <div className="ks-dp-wrap">
@@ -186,137 +211,153 @@ function DPPanel({ frame, items, capacity }) {
           </span>
         </div>
       </div>
+      </PanelShell>
     </div>
   );
 }
 
 // ─── Backtracking Tree Canvas ─────────────────────────────────────────────────
-function BTTreeCanvas({ tree, activeNodeId }) {
+function BTTreeCanvas({ tree, activeNodeId, enlarged = false }) {
   const canvasRef = useRef(null);
+  const containerRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !tree || tree.length === 0) return;
+    const container = containerRef.current;
+    if (!canvas || !container) return undefined;
 
-    const ctx = canvas.getContext('2d');
-    const W = canvas.offsetWidth || 400;
-    const H = canvas.offsetHeight || 300;
-    canvas.width = W * (window.devicePixelRatio || 1);
-    canvas.height = H * (window.devicePixelRatio || 1);
-    ctx.setTransform(window.devicePixelRatio || 1, 0, 0, window.devicePixelRatio || 1, 0, 0);
+    const draw = () => {
+      const rect = container.getBoundingClientRect();
+      const W = Math.max(Math.floor(rect.width), 320);
+      const H = Math.max(Math.floor(rect.height), 240);
+      const dpr = Math.max(window.devicePixelRatio || 1, 1.5);
+      const ctx = canvas.getContext('2d');
 
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0a0c0f';
-    ctx.fillRect(0, 0, W, H);
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      canvas.style.width = `${W}px`;
+      canvas.style.height = `${H}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    if (tree.length === 0) return;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#0a0c0f';
+      ctx.fillRect(0, 0, W, H);
 
-    // Layout: group nodes by depth
-    const byDepth = {};
-    tree.forEach((node) => {
-      if (!byDepth[node.depth]) byDepth[node.depth] = [];
-      byDepth[node.depth].push(node);
-    });
+      if (!tree || tree.length === 0) return;
 
-    const maxDepth = Math.max(...tree.map((n) => n.depth));
-    const levelH = Math.min(60, (H - 20) / (maxDepth + 1));
-    const nodeRadius = 14;
-
-    // Assign x positions per depth level
-    const positions = {};
-    Object.entries(byDepth).forEach(([depth, nodes]) => {
-      const d = Number(depth);
-      const y = 20 + d * levelH;
-      const spacing = Math.min(W / (nodes.length + 1), 80);
-      const totalW = spacing * (nodes.length - 1);
-      const startX = (W - totalW) / 2;
-      nodes.forEach((node, i) => {
-        positions[node.id] = { x: startX + i * spacing, y };
+      // Layout: group nodes by depth
+      const byDepth = {};
+      tree.forEach((node) => {
+        if (!byDepth[node.depth]) byDepth[node.depth] = [];
+        byDepth[node.depth].push(node);
       });
-    });
 
-    // Draw edges first
-    tree.forEach((node) => {
-      if (node.parentId === null) return;
-      const from = positions[node.parentId];
-      const to = positions[node.id];
-      if (!from || !to) return;
+      const maxDepth = Math.max(...tree.map((n) => n.depth));
+      const nodeRadius = enlarged
+        ? Math.max(16, Math.min(28, Math.floor(Math.min(W, H) / 16)))
+        : Math.max(10, Math.min(16, Math.floor(Math.min(W, H) / 22)));
+      const topPadding = nodeRadius + 8;
+      const bottomPadding = nodeRadius + 18;
+      const levelH = Math.max(nodeRadius * 2.4, (H - topPadding - bottomPadding) / Math.max(maxDepth, 1));
 
-      ctx.beginPath();
-      ctx.moveTo(from.x, from.y + nodeRadius);
-      ctx.lineTo(to.x, to.y - nodeRadius);
-      ctx.strokeStyle = node.pruned ? 'rgba(255,71,87,0.3)' : 'rgba(255,255,255,0.1)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    });
+      // Assign x positions per depth level
+      const positions = {};
+      Object.entries(byDepth).forEach(([depth, nodes]) => {
+        const d = Number(depth);
+        const y = topPadding + d * levelH;
+        const spacing = W / (nodes.length + 1);
+        nodes.forEach((node, i) => {
+          positions[node.id] = { x: spacing * (i + 1), y };
+        });
+      });
 
-    // Draw nodes
-    tree.forEach((node) => {
-      const pos = positions[node.id];
-      if (!pos) return;
+      // Draw edges first
+      tree.forEach((node) => {
+        if (node.parentId === null) return;
+        const from = positions[node.parentId];
+        const to = positions[node.id];
+        if (!from || !to) return;
 
-      const isActive = node.id === activeNodeId;
-      const isBest = node.best;
-      const isPruned = node.pruned;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y + nodeRadius);
+        ctx.lineTo(to.x, to.y - nodeRadius);
+        ctx.strokeStyle = node.pruned ? 'rgba(255,71,87,0.3)' : 'rgba(255,255,255,0.1)';
+        ctx.lineWidth = Math.max(1, nodeRadius / 10);
+        ctx.stroke();
+      });
 
-      // Node circle
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, nodeRadius, 0, Math.PI * 2);
+      // Draw nodes
+      tree.forEach((node) => {
+        const pos = positions[node.id];
+        if (!pos) return;
 
-      if (isPruned) {
-        ctx.fillStyle = 'rgba(255,71,87,0.2)';
-        ctx.strokeStyle = '#ff4757';
-      } else if (isBest) {
-        ctx.fillStyle = 'rgba(167,139,250,0.25)';
-        ctx.strokeStyle = '#a78bfa';
-      } else if (isActive) {
-        ctx.fillStyle = 'rgba(245,166,35,0.25)';
-        ctx.strokeStyle = '#f5a623';
-      } else if (node.type === 'include') {
-        ctx.fillStyle = 'rgba(57,211,83,0.15)';
-        ctx.strokeStyle = 'rgba(57,211,83,0.5)';
-      } else if (node.type === 'root') {
-        ctx.fillStyle = 'rgba(245,166,35,0.2)';
-        ctx.strokeStyle = '#f5a623';
-      } else {
-        ctx.fillStyle = 'rgba(255,255,255,0.04)';
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-      }
+        const isActive = node.id === activeNodeId;
+        const isBest = node.best;
+        const isPruned = node.pruned;
 
-      ctx.lineWidth = isActive || isBest ? 2 : 1;
-      ctx.fill();
-      ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, nodeRadius, 0, Math.PI * 2);
 
-      // Node label
-      ctx.fillStyle = isPruned ? '#ff4757' : isBest ? '#a78bfa' : isActive ? '#f5a623' : node.type === 'include' ? '#39d353' : '#6e7681';
-      ctx.font = `${nodeRadius < 12 ? 7 : 8}px JetBrains Mono, monospace`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+        if (isPruned) {
+          ctx.fillStyle = 'rgba(255,71,87,0.2)';
+          ctx.strokeStyle = '#ff4757';
+        } else if (isBest) {
+          ctx.fillStyle = 'rgba(167,139,250,0.25)';
+          ctx.strokeStyle = '#a78bfa';
+        } else if (isActive) {
+          ctx.fillStyle = 'rgba(245,166,35,0.25)';
+          ctx.strokeStyle = '#f5a623';
+        } else if (node.type === 'include') {
+          ctx.fillStyle = 'rgba(57,211,83,0.15)';
+          ctx.strokeStyle = 'rgba(57,211,83,0.5)';
+        } else if (node.type === 'root') {
+          ctx.fillStyle = 'rgba(245,166,35,0.2)';
+          ctx.strokeStyle = '#f5a623';
+        } else {
+          ctx.fillStyle = 'rgba(255,255,255,0.04)';
+          ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        }
 
-      // Shorten label to fit
-      const label = node.label.length > 6 ? node.label.slice(0, 5) + '…' : node.label;
-      ctx.fillText(label, pos.x, pos.y);
+        ctx.lineWidth = isActive || isBest ? (enlarged ? 3 : 2) : 1;
+        ctx.fill();
+        ctx.stroke();
 
-      // Value below node
-      if (node.value > 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
-        ctx.font = '7px JetBrains Mono, monospace';
-        ctx.fillText(`v:${node.value}`, pos.x, pos.y + nodeRadius + 8);
-      }
-    });
+        ctx.fillStyle = isPruned ? '#ff4757' : isBest ? '#a78bfa' : isActive ? '#f5a623' : node.type === 'include' ? '#39d353' : '#6e7681';
+        ctx.font = `${Math.max(enlarged ? 11 : 7, Math.floor(nodeRadius * (enlarged ? 0.72 : 0.58)))}px JetBrains Mono, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const labelLimit = enlarged ? 9 : nodeRadius >= 14 ? 6 : 4;
+        const label = node.label.length > labelLimit ? `${node.label.slice(0, labelLimit - 1)}…` : node.label;
+        ctx.fillText(label, pos.x, pos.y);
+
+        if (node.value > 0) {
+          ctx.fillStyle = 'rgba(255,255,255,0.3)';
+          ctx.font = `${Math.max(enlarged ? 10 : 7, Math.floor(nodeRadius * (enlarged ? 0.58 : 0.48)))}px JetBrains Mono, monospace`;
+          ctx.fillText(`v:${node.value}`, pos.x, pos.y + nodeRadius + Math.max(enlarged ? 12 : 8, nodeRadius * 0.7));
+        }
+      });
+    };
+
+    draw();
+    const observer = new ResizeObserver(draw);
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [tree, activeNodeId]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="ks-bt-canvas"
-      style={{ width: '100%', height: '100%', display: 'block' }}
-    />
+    <div ref={containerRef} className="ks-bt-canvas-inner">
+      <canvas
+        ref={canvasRef}
+        className="ks-bt-canvas"
+        style={{ width: '100%', height: '100%', display: 'block' }}
+      />
+    </div>
   );
 }
 
 // ─── Backtracking Panel ───────────────────────────────────────────────────────
-function BTPanel({ frame }) {
+function BTPanel({ frame, onExpand, enlarged = false }) {
   const logRef = useRef(null);
 
   useEffect(() => {
@@ -328,17 +369,18 @@ function BTPanel({ frame }) {
   if (!frame) {
     return (
       <div className="ks-panel ks-panel--bt">
-        <div className="ks-panel-header">
-          <div>
-            <div className="ks-panel-title" style={{ color: '#a78bfa' }}>Backtracking</div>
-            <div className="ks-panel-sub">0/1 · prune + bound O(2ⁿ)</div>
-          </div>
-          <div className="ks-complexity-badges">
-            <span className="maze-complexity-badge">T: O(2ⁿ)</span>
-            <span className="maze-complexity-badge">S: O(n)</span>
-          </div>
-        </div>
-        <div className="ks-idle">Press Play to start</div>
+        <PanelShell
+          titleColor="#a78bfa"
+          title="Backtracking"
+          subtitle="0/1 · prune + bound O(2ⁿ)"
+          onExpand={onExpand}
+          badges={[
+            <span key="t" className="maze-complexity-badge">T: O(2ⁿ)</span>,
+            <span key="s" className="maze-complexity-badge">S: O(n)</span>,
+          ]}
+        >
+          <div className="ks-idle">Press Play to start</div>
+        </PanelShell>
       </div>
     );
   }
@@ -351,17 +393,17 @@ function BTPanel({ frame }) {
 
   return (
     <div className="ks-panel ks-panel--bt">
-      <div className="ks-panel-header">
-        <div>
-          <div className="ks-panel-title" style={{ color: '#a78bfa' }}>Backtracking</div>
-          <div className="ks-panel-sub">0/1 · prune + bound O(2ⁿ)</div>
-        </div>
-        <div className="ks-complexity-badges">
-          <span className="maze-complexity-badge">T: O(2ⁿ)</span>
-          <span className="maze-complexity-badge">S: O(n)</span>
-          {phase === 'done' && <span className="metric-card-badge" style={{ background: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>Done</span>}
-        </div>
-      </div>
+      <PanelShell
+        titleColor="#a78bfa"
+        title="Backtracking"
+        subtitle="0/1 · prune + bound O(2ⁿ)"
+        onExpand={onExpand}
+        badges={[
+          <span key="t" className="maze-complexity-badge">T: O(2ⁿ)</span>,
+          <span key="s" className="maze-complexity-badge">S: O(n)</span>,
+          phase === 'done' ? <span key="d" className="metric-card-badge" style={{ background: 'rgba(167,139,250,0.15)', color: '#a78bfa' }}>Done</span> : null,
+        ].filter(Boolean)}
+      >
 
       {/* Best value meter */}
       <div className="ks-meter-row">
@@ -374,7 +416,7 @@ function BTPanel({ frame }) {
 
       {/* Tree canvas */}
       <div className="ks-bt-canvas-wrap">
-        <BTTreeCanvas tree={tree} activeNodeId={activeNodeId} />
+        <BTTreeCanvas tree={tree} activeNodeId={activeNodeId} enlarged={enlarged} />
       </div>
 
       {/* Log */}
@@ -401,6 +443,31 @@ function BTPanel({ frame }) {
             {bestItems?.join(', ') || '—'}
           </span>
         </div>
+      </div>
+      </PanelShell>
+    </div>
+  );
+}
+
+function ExpandedPanelModal({ title, onClose, children }) {
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="ks-modal-backdrop" onClick={onClose}>
+      <div className="ks-modal" onClick={(event) => event.stopPropagation()}>
+        <div className="ks-modal-header">
+          <div className="ks-modal-title">{title}</div>
+          <button type="button" className="ks-modal-close" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        <div className="ks-modal-body">{children}</div>
       </div>
     </div>
   );
@@ -471,23 +538,48 @@ function Scoreboard({ algoStates, items, capacity }) {
 // ─── Main Board ───────────────────────────────────────────────────────────────
 export default function KnapsackBoard() {
   const { algoStates, items, capacity, gridLayout } = useKnapsackContext();
+  const [expandedPanel, setExpandedPanel] = useState(null);
 
   const gFrame = algoStates.greedy?.currentFrame ?? null;
   const dFrame = algoStates.dp?.currentFrame ?? null;
   const bFrame = algoStates.bt?.currentFrame ?? null;
   const cols = resolveColumns(gridLayout);
 
+  const expandedContent = expandedPanel === 'greedy'
+    ? <GreedyPanel frame={gFrame} capacity={capacity} />
+    : expandedPanel === 'dp'
+      ? <DPPanel frame={dFrame} items={items} capacity={capacity} />
+      : expandedPanel === 'bt'
+        ? <BTPanel frame={bFrame} enlarged />
+        : null;
+
   return (
-    <div className="ks-board">
-      <div
-        className="ks-grid"
-        style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}
-      >
-        <GreedyPanel frame={gFrame} capacity={capacity} />
-        <DPPanel frame={dFrame} items={items} capacity={capacity} />
-        <BTPanel frame={bFrame} />
+    <>
+      <div className="ks-board">
+        <div
+          className="ks-grid"
+          style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}
+        >
+          <GreedyPanel frame={gFrame} capacity={capacity} onExpand={() => setExpandedPanel('greedy')} />
+          <DPPanel frame={dFrame} items={items} capacity={capacity} onExpand={() => setExpandedPanel('dp')} />
+          <BTPanel frame={bFrame} onExpand={() => setExpandedPanel('bt')} />
+        </div>
+        <Scoreboard algoStates={algoStates} items={items} capacity={capacity} />
       </div>
-      <Scoreboard algoStates={algoStates} items={items} capacity={capacity} />
-    </div>
+      {expandedPanel && (
+        <ExpandedPanelModal
+          title={
+            expandedPanel === 'greedy'
+              ? 'Greedy Full View'
+              : expandedPanel === 'dp'
+                ? 'Dynamic Programming Full View'
+                : 'Backtracking Full View'
+          }
+          onClose={() => setExpandedPanel(null)}
+        >
+          {expandedContent}
+        </ExpandedPanelModal>
+      )}
+    </>
   );
 }
